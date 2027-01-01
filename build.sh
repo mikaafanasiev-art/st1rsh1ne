@@ -49,6 +49,6 @@ assert all(actual.get(k) == v for k, v in expected.items()), "Missing or changed
 print("Requested entitlements verified")
 PY
 xcrun lipo "$APP/St1rsh1ne" -verify_arch arm64
-(cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.4.4.ipa Payload)
-unzip -tq "$BUILD/St1rsh1ne-0.4.4.ipa"
-echo "IPA: $BUILD/St1rsh1ne-0.4.4.ipa"
+(cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.4.5.ipa Payload)
+unzip -tq "$BUILD/St1rsh1ne-0.4.5.ipa"
+echo "IPA: $BUILD/St1rsh1ne-0.4.5.ipa"

@@ -131,7 +131,7 @@ static BOOL WriteMode(NSNumber *value) {
     if (_stockDevice && mode != _mode && ![self stop:message]) return NO;
     BOOL starting = !_stockDevice;
     if (starting) {
-        [NSUserDefaults.standardUserDefaults setObject:@"0.4.4 · AVFoundation\n" forKey:@"report044"];
+        [NSUserDefaults.standardUserDefaults setObject:@"0.4.5 · AVFoundation\n" forKey:@"report044"];
         if (![self restoreMode] && mode != SSTrueTone)
             return [self fail:@"Проверь режим Amber в Пункте управления." into:message];
         if (![self prepareMode:mode error:message]) return NO;

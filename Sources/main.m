@@ -117,51 +117,104 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     return card;
 }
 
-@interface SSRGBPanel : UIStackView
-@property(nonatomic, strong) NSArray<UISlider *> *channels;
-@property(nonatomic, strong) NSArray<UILabel *> *values;
+#import "ColorWheel.h"
+static UIImage *SSSpectrum(void) {
+    static UIImage *image;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const size_t n = 600;
+        NSMutableData *data = [NSMutableData dataWithLength:n*n*4];
+        uint8_t *bytes = data.mutableBytes;
+        for (size_t y=0;y<n;y++) for (size_t x=0;x<n;x++) {
+            uint32_t c=SSColorAt((x+0.5)*2/n-1,(y+0.5)*2/n-1);
+            size_t k=(y*n+x)*4;
+            bytes[k]=c>>16; bytes[k+1]=c>>8; bytes[k+2]=c; bytes[k+3]=255;
+        }
+        CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+        CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+        CGImageRef ref=CGImageCreate(n,n,8,32,n*4,space,kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big,provider,NULL,true,kCGRenderingIntentDefault);
+        if (ref) { image=[UIImage imageWithCGImage:ref]; CGImageRelease(ref); }
+        CGDataProviderRelease(provider);
+        CGColorSpaceRelease(space);
+    });
+    return image;
+}
+
+@interface SSColorWheel : UIControl
+@property(nonatomic) uint32_t rgb;
 - (void)displayRGB:(uint32_t)rgb;
 @end
-@implementation SSRGBPanel
+@implementation SSColorWheel
 - (instancetype)init {
-    if ((self = [super initWithFrame:CGRectZero])) {
-        self.axis = UILayoutConstraintAxisVertical;
-        self.spacing = 4;
-        NSArray *names = @[@"Красный", @"Зелёный", @"Синий"];
-        NSArray *colors = @[Color(0xFF6866), Color(0x56DB94), Color(0x699FFF)];
-        NSMutableArray *channels = [NSMutableArray array], *values = [NSMutableArray array];
-        for (NSInteger i = 0; i < 3; i++) {
-            UIStackView *line = [UIStackView new];
-            line.alignment = UIStackViewAlignmentCenter;
-            line.spacing = 10;
-            UILabel *letter = Label((@[@"R",@"G",@"B"])[i], 15, UIFontWeightBold, colors[i]);
-            [letter.widthAnchor constraintEqualToConstant:18].active = YES;
-            UISlider *slider = [UISlider new];
-            slider.minimumValue = 0; slider.maximumValue = 255; slider.continuous = YES;
-            slider.minimumTrackTintColor = colors[i];
-            slider.accessibilityLabel = names[i];
-            slider.tag = i;
-            UILabel *value = Label(@"", 15, UIFontWeightMedium, UIColor.whiteColor);
-            value.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
-            value.textAlignment = NSTextAlignmentRight;
-            [value.widthAnchor constraintEqualToConstant:34].active = YES;
-            [line addArrangedSubview:letter]; [line addArrangedSubview:slider]; [line addArrangedSubview:value];
-            [self addArrangedSubview:line];
-            [channels addObject:slider]; [values addObject:value];
-        }
-        self.channels = channels; self.values = values;
+    if ((self=[super initWithFrame:CGRectZero])) {
+        self.backgroundColor=UIColor.clearColor;
+        self.opaque=NO;
+        self.contentMode=UIViewContentModeRedraw;
+        self.isAccessibilityElement=YES;
+        self.accessibilityLabel=@"Цвет экранного света";
+        self.accessibilityTraits=UIAccessibilityTraitAdjustable;
+        self.accessibilityHint=@"Смахни вверх или вниз для выбора оттенка или белого цвета.";
+        NSLayoutConstraint *height=[self.heightAnchor constraintEqualToConstant:206];
+        height.priority=999; height.active=YES;
     }
     return self;
 }
+- (CGFloat)radius { return MAX(1, MIN(self.bounds.size.width,self.bounds.size.height)/2-13); }
+- (CGPoint)centerPoint { return CGPointMake(CGRectGetMidX(self.bounds),CGRectGetMidY(self.bounds)); }
 - (void)displayRGB:(uint32_t)rgb {
-    for (NSInteger i = 0; i < 3; i++) {
-        int component = (rgb >> (16 - 8*i)) & 255;
-        UISlider *slider = self.channels[i];
-        if (!slider.tracking) slider.value = component;
-        self.values[i].text = [NSString stringWithFormat:@"%d",component];
-        slider.accessibilityValue = self.values[i].text;
-    }
+    if (_rgb == rgb) return;
+    _rgb=rgb;
+    self.accessibilityValue=[NSString stringWithFormat:@"#%06X",(unsigned)rgb];
+    [self setNeedsDisplay];
 }
+- (void)drawRect:(CGRect)rect {
+    CGPoint p=[self centerPoint];
+    CGFloat r=[self radius];
+    CGRect disk=CGRectMake(p.x-r,p.y-r,2*r,2*r);
+    CGContextRef ctx=UIGraphicsGetCurrentContext();
+    CGContextSaveGState(ctx);
+    [[UIBezierPath bezierPathWithOvalInRect:disk] addClip];
+    [SSSpectrum() drawInRect:disk];
+    CGContextRestoreGState(ctx);
+    CGFloat h=0,s=0;
+    UIColor *selected=Color(_rgb);
+    [selected getHue:&h saturation:&s brightness:NULL alpha:NULL];
+    CGFloat x=p.x+r*s*sin(SS_TAU*h), y=p.y-r*s*cos(SS_TAU*h);
+    CGRect marker=CGRectMake(x-10,y-10,20,20);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(0,1), 3, UIColor.blackColor.CGColor);
+    CGContextSetFillColorWithColor(ctx,selected.CGColor);
+    CGContextFillEllipseInRect(ctx,marker);
+    CGContextSetStrokeColorWithColor(ctx,UIColor.whiteColor.CGColor);
+    CGContextSetLineWidth(ctx,3);
+    CGContextStrokeEllipseInRect(ctx,marker);
+}
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    CGPoint p=[self centerPoint];
+    return hypot(point.x-p.x,point.y-p.y)<=[self radius]+12;
+}
+- (void)pick:(uint32_t)rgb {
+    if (rgb==_rgb) return;
+    [self displayRGB:rgb];
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)track:(UITouch *)touch {
+    CGPoint p=[self centerPoint], q=[touch locationInView:self];
+    CGFloat r=[self radius];
+    [self pick:SSColorAt((q.x-p.x)/r,(q.y-p.y)/r)];
+}
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self track:touch]; return YES; }
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self track:touch]; return YES; }
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { if (touch) [self track:touch]; }
+- (void)step:(int)direction {
+    CGFloat h=0,s=0;
+    [Color(_rgb) getHue:&h saturation:&s brightness:NULL alpha:NULL];
+    int i=s<0.01 ? 12 : (int)lround(h*12)%12;
+    i=(i+direction+13)%13;
+    double a=SS_TAU*i/12;
+    [self pick:i==12 ? 0xffffff : SSColorAt(sin(a),-cos(a))];
+}
+- (void)accessibilityIncrement { [self step:1]; }
+- (void)accessibilityDecrement { [self step:-1]; }
 @end
 
 @interface SSHome : UIViewController
@@ -175,7 +228,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     UIStackView *_rearCard, *_screenCard;
     UIButton *_power;
     UISegmentedControl *_overlayTone;
-    SSRGBPanel *_rgbPanel, *_overlayRGB;
+    SSColorWheel *_wheel, *_overlayWheel;
     uint32_t _rgb;
     NSUInteger _rearGeneration;
     BOOL _rearPending;
@@ -231,7 +284,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.4", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.5", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -243,8 +296,12 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _star.backgroundColor = UIColor.clearColor;
     _star.contentMode = UIViewContentModeRedraw;
     _star.isAccessibilityElement = NO;
-    [_star.heightAnchor constraintEqualToConstant:190].active = YES;
+    NSLayoutConstraint *starHeight = [_star.heightAnchor constraintEqualToConstant:190];
+    starHeight.priority = 999; starHeight.active = YES;
     [body addArrangedSubview:_star];
+    _wheel = [SSColorWheel new];
+    [body addArrangedSubview:_wheel];
+    _scroll.delaysContentTouches = NO;
 
     _power = ActionButton(@"Включить свет", Color(0xFFAB48), Color(0x151515));
     [_power addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
@@ -287,8 +344,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _screenCard = BrightnessCard(@"Яркость экрана", _screenBrightness, &screenValue, @"Исходная яркость восстановится при выключении.");
     _screenPercent = screenValue;
     [body addArrangedSubview:_screenCard];
-    _rgbPanel = [SSRGBPanel new];
-    [_screenCard addArrangedSubview:_rgbPanel];
+
 
     _note = Label(@"", 12, UIFontWeightRegular, Color(0xA5A19B));
     _note.textAlignment = NSTextAlignmentCenter;
@@ -368,11 +424,10 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _overlayTone = Segments(@[@"Белый", @"True Tone", @"RGB"], @"Оттенок экрана");
     [_overlayTone addTarget:self action:@selector(overlayToneChanged) forControlEvents:UIControlEventValueChanged];
     [panel addArrangedSubview:_overlayTone];
-    _overlayRGB = [SSRGBPanel new];
-    [panel addArrangedSubview:_overlayRGB];
-    for (SSRGBPanel *rgbPanel in @[_rgbPanel, _overlayRGB])
-        for (UISlider *channel in rgbPanel.channels)
-            [channel addTarget:self action:@selector(rgbChanged:) forControlEvents:UIControlEventValueChanged];
+    _overlayWheel = [SSColorWheel new];
+    [panel addArrangedSubview:_overlayWheel];
+    for (SSColorWheel *wheel in @[_wheel, _overlayWheel])
+        [wheel addTarget:self action:@selector(rgbChanged:) forControlEvents:UIControlEventValueChanged];
     UIButton *off = ActionButton(@"Выключить экранный свет", Color(0xEFE8DA), Color(0x151515));
     [off addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
     [panel addArrangedSubview:off];
@@ -407,11 +462,12 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _overlayBrightness.accessibilityValue = _screenPercent.text;
     _overlayPercent.text = _screenPercent.text;
     _overlayTone.selectedSegmentIndex = _screenTone.selectedSegmentIndex;
-    _rgbPanel.hidden = ![self isRGB];
-    _overlayRGB.hidden = ![self isRGB];
+    _star.hidden = screen && [self isRGB];
+    _wheel.hidden = !_star.hidden;
+    _overlayWheel.hidden = ![self isRGB];
     if ([self isRGB]) {
-        [_rgbPanel displayRGB:_rgb];
-        [_overlayRGB displayRGB:_rgb];
+        [_wheel displayRGB:_rgb];
+        [_overlayWheel displayRGB:_rgb];
     }
     _screenOverlay.backgroundColor = [self screenColor];
 
@@ -501,10 +557,12 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _screenBrightness.value = _overlayBrightness.value;
     [self screenChanged];
 }
-- (void)rgbChanged:(UISlider *)slider {
-    int shift = 16 - 8 * (int)slider.tag;
-    _rgb = (_rgb & ~(255u << shift)) | ((uint32_t)lroundf(slider.value) << shift);
-    [self render];
+- (void)rgbChanged:(SSColorWheel *)wheel {
+    _rgb = wheel.rgb;
+    [_wheel displayRGB:_rgb];
+    [_overlayWheel displayRGB:_rgb];
+    _screenOverlay.backgroundColor = Color(_rgb);
+    _note.text = [NSString stringWithFormat:@"RGB · #%06X", (unsigned)_rgb];
 }
 - (void)overlayToneChanged {
     _screenTone.selectedSegmentIndex = _overlayTone.selectedSegmentIndex;
