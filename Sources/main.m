@@ -2,6 +2,7 @@
 #import <math.h>
 #import <QuartzCore/QuartzCore.h>
 #import "SSTorch.h"
+#import "SSThermal.h"
 
 static UIColor *Color(uint32_t rgb) {
     return [UIColor colorWithRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
@@ -178,6 +179,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     NSUInteger _rearGeneration;
     BOOL _rearPending;
     int _lastPercent;
+    UILabel *_heat, *_overlayHeat;
     UILabel *_percent, *_screenPercent, *_overlayPercent, *_status, *_note;
     UIView *_screenOverlay;
     CGFloat _savedBrightness;
@@ -221,7 +223,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.0", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.1", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -243,6 +245,9 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _status.textAlignment = NSTextAlignmentCenter;
     _status.accessibilityTraits |= UIAccessibilityTraitUpdatesFrequently;
     [body addArrangedSubview:_status];
+    _heat = Label(@"", 14, UIFontWeightSemibold, Color(0xFFB05D));
+    _heat.textAlignment = NSTextAlignmentCenter;
+    [body addArrangedSubview:_heat];
     [body setCustomSpacing:7 afterView:_power];
 
     _mode = Segments(@[@"Amber", @"White", @"Mix", @"True Tone"], @"Режим задней вспышки");
@@ -289,7 +294,9 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     NSNotificationCenter *n = NSNotificationCenter.defaultCenter;
     [n addObserver:self selector:@selector(resign:) name:UIApplicationWillResignActiveNotification object:nil];
     [n addObserver:self selector:@selector(resign:) name:UIApplicationWillTerminateNotification object:nil];
+    [self updateHeatWarning];
     [n addObserver:self selector:@selector(thermal:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    [n addObserver:self selector:@selector(thermal:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [self render];
 }
 - (void)showDiagnostic {
@@ -333,6 +340,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
         [panel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-18]
     ]];
     [panel addArrangedSubview:Label(@"Экранный свет", 17, UIFontWeightSemibold, UIColor.whiteColor)];
+    _overlayHeat = Label(@"", 14, UIFontWeightSemibold, Color(0xFFB05D));
+    [panel addArrangedSubview:_overlayHeat];
     _overlayBrightness = [UISlider new];
     _overlayBrightness.minimumValue = 5; _overlayBrightness.maximumValue = 100;
     _overlayBrightness.minimumTrackTintColor = Color(0xFFAB48);
@@ -415,8 +424,9 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 }
 - (void)toggle {
     if (_running || _torch.connected) { [self shutDown:@"Свет выключен"]; return; }
-    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
-        _status.text = @"Устройство нагрелось. Дай ему остыть."; return;
+    [self updateHeatWarning];
+    if (SSRequiresShutdown(NSProcessInfo.processInfo.thermalState)) {
+        return;
     }
     if ([self isScreen]) {
         _savedBrightness = UIScreen.mainScreen.brightness;
@@ -472,8 +482,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     if (_screenSession) UIScreen.mainScreen.brightness = SSNormalizeBrightness((int)lroundf(_screenBrightness.value), 100);
 }
 - (void)screenChanged {
-    if (_screenSession && NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
-        [self shutDown:@"Выключено · высокая температура"];
+    if (_screenSession && SSRequiresShutdown(NSProcessInfo.processInfo.thermalState)) {
+        [self shutDown:@"Выключено из-за критического нагрева"];
         return;
     }
     [self applyScreenBrightness];
@@ -513,10 +523,22 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 - (void)resign:(NSNotification *)note {
     if (_running || _screenSession || _torch.connected) [self shutDown:@"Выключено при выходе из приложения"];
 }
+- (void)updateHeatWarning {
+    NSProcessInfoThermalState state = NSProcessInfo.processInfo.thermalState;
+    NSString *message = nil;
+    if (SSRequiresShutdown(state))
+        message = @"Критический нагрев. Дай iPhone остыть.";
+    else if (SSRequiresWarning(state))
+        message = @"iPhone сильно нагрелся. Уменьши яркость или выключи свет.";
+    _heat.text = _overlayHeat.text = message;
+    _heat.hidden = _overlayHeat.hidden = !message;
+}
 - (void)thermal:(NSNotification *)note {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->_running && NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious)
-            [self shutDown:@"Выключено · высокая температура"];
+        [self updateHeatWarning];
+        if ((self->_running || self->_screenSession || self->_torch.connected) &&
+            SSRequiresShutdown(NSProcessInfo.processInfo.thermalState))
+            [self shutDown:@"Выключено из-за критического нагрева"];
     });
 }
 - (void)dealloc {

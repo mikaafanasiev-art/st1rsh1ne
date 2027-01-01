@@ -1,6 +1,7 @@
 // Private camera API declarations and property names informed by
 // PoomSmart/TrollLEDs (MIT). See THIRD_PARTY.txt. This adapter is experimental.
 #import "SSTorch.h"
+#import "SSThermal.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
@@ -318,17 +319,17 @@ static void SSBefore(SEL selector) {
 - (BOOL)applyMode:(SSMode)mode percent:(int)percent error:(NSString **)message {
     if (message) *message = nil;
     if (percent <= 0) return [self stop:message];
-    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
+    if (SSRequiresShutdown(NSProcessInfo.processInfo.thermalState)) {
         NSString *cleanup = nil;
         if (![self stop:&cleanup])
             return [self fail:cleanup ?: @"Не подтверждено отключение." into:message];
-        return [self fail:@"Высокая температура. Дай устройству остыть." into:message];
+        return [self fail:@"Критический нагрев. Дай устройству остыть." into:message];
     }
     if (mode == SSTrueTone) return [self applySystemTorch:percent error:message];
     if (mode != SSAmber && mode != SSWhite && mode != SSMix)
         return [self fail:@"Неизвестный режим." into:message];
     if (_stockDevice && ![self stopSystemTorch:message]) return NO;
-    if (!_connected) SSRecord(@"0.4.0 · LED test", YES);
+    if (!_connected) SSRecord(@"0.4.1 · LED test", YES);
     if (![self connect:message]) {
         NSString *failure = message && *message ? *message : @"Ошибка доступа к камере.";
         SSRecord(failure, NO);
