@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Test LED arithmetic
@@ -16,7 +16,18 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror Sources/LEDLevels.c Tests/test_levels.c -o /tmp/st1rsh1ne-tests
           /tmp/st1rsh1ne-tests
       - name: Install package signing tool
-        run: brew install ldid
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+        run: |
+          # The Intel runner has OpenSSL 1.1 linked; avoid its collision with OpenSSL 3.
+          if brew list --versions openssl@1.1; then
+            brew unlink openssl@1.1
+          fi
+          brew install ldid
+          command -v ldid
       - name: Build IPA
         run: bash build.sh
       - uses: actions/upload-artifact@v4
