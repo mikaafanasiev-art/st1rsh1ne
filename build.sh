@@ -20,6 +20,10 @@ for file in SSTorch main; do
   "$CLANG" "${COMMON[@]}" -fobjc-arc -fobjc-exceptions -c "Sources/$file.m" -o "$BUILD/obj/$file.o"
 done
 "$CLANG" "${COMMON[@]}" "$BUILD"/obj/*.o -framework Foundation -framework UIKit -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework CoreMedia -framework AVFoundation -o "$APP/St1rsh1ne"
+if /usr/bin/strings "$APP/St1rsh1ne" | grep -E 'BWFigCaptureDeviceVendor|copyDeviceForClient:|TorchManualParameters' >/dev/null; then
+  echo "Unexpected legacy camera call" >&2
+  exit 1
+fi
 cp Resources/Info.plist "$APP/Info.plist"
 cp Resources/AppIcon60*.png "$APP/"
 cp THIRD_PARTY.txt "$APP/"
@@ -45,6 +49,6 @@ assert all(actual.get(k) == v for k, v in expected.items()), "Missing or changed
 print("Requested entitlements verified")
 PY
 xcrun lipo "$APP/St1rsh1ne" -verify_arch arm64
-(cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.4.2.ipa Payload)
-unzip -tq "$BUILD/St1rsh1ne-0.4.2.ipa"
-echo "IPA: $BUILD/St1rsh1ne-0.4.2.ipa"
+(cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.4.3.ipa Payload)
+unzip -tq "$BUILD/St1rsh1ne-0.4.3.ipa"
+echo "IPA: $BUILD/St1rsh1ne-0.4.3.ipa"

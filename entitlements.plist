@@ -4,20 +4,9 @@
 <dict>
 	<key>application-identifier</key>
 	<string>com.st1rsh1ne.app</string>
-	<key>com.apple.camera.iokit-user-access</key>
-	<true/>
-	<key>com.apple.security.exception.iokit-user-client-class</key>
+	<key>com.apple.security.exception.shared-preference.read-write</key>
 	<array>
-		<string>AppleH9CamInUserClient</string>
-		<string>AppleH10CamInUserClient</string>
-		<string>IOSurfaceRootUserClient</string>
-		<string>AGXDeviceUserClient</string>
-	</array>
-	<key>com.apple.security.exception.mach-lookup.global-name</key>
-	<array>
-		<string>com.apple.applecamerad</string>
-		<string>com.apple.appleh9camerad</string>
-		<string>com.apple.appleh10camerad</string>
+		<string>com.apple.coremedia</string>
 	</array>
 </dict>
 </plist>

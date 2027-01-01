@@ -178,13 +178,20 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     SSRGBPanel *_rgbPanel, *_overlayRGB;
     uint32_t _rgb;
     NSUInteger _rearGeneration;
-    BOOL _rearPending, _askingCamera;
+    BOOL _rearPending;
     int _lastPercent;
     UILabel *_heat, *_overlayHeat;
     UILabel *_percent, *_screenPercent, *_overlayPercent, *_status, *_note;
     UIView *_screenOverlay;
     CGFloat _savedBrightness;
     BOOL _running, _screenSession, _savedIdleDisabled;
+}
+- (SSMode)rearMode {
+    switch (_mode.selectedSegmentIndex) {
+        case 1: return SSAmber;
+        case 2: return SSMix;
+        default: return SSTrueTone;
+    }
 }
 - (BOOL)isScreen { return _source.selectedSegmentIndex == 1; }
 - (BOOL)isWarm { return _screenTone.selectedSegmentIndex == 1; }
@@ -224,7 +231,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.2", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.3", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -251,8 +258,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [body addArrangedSubview:_heat];
     [body setCustomSpacing:7 afterView:_power];
 
-    _mode = Segments(@[@"Amber", @"White", @"Mix", @"True Tone"], @"Режим задней вспышки");
-    _mode.selectedSegmentIndex = SSTrueTone;
+    _mode = Segments(@[@"True Tone", @"Amber", @"Mix"], @"Режим задней вспышки");
+    _mode.selectedSegmentIndex = 0;
     [_mode addTarget:self action:@selector(rearChanged) forControlEvents:UIControlEventValueChanged];
     [body addArrangedSubview:_mode];
 
@@ -289,7 +296,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     UIButton *diagnostic = ActionButton(@"Диагностика LED", Color(0x28272B), Color(0xDDD8D1));
     [diagnostic addTarget:self action:@selector(showDiagnostic) forControlEvents:UIControlEventTouchUpInside];
     [body addArrangedSubview:diagnostic];
-    if (_torch.lastDiagnostic.length) _status.text = @"Есть журнал последней проверки LED.";
+    if (![_torch restoreMode]) _status.text = @"Проверь режим Amber в Пункте управления.";
 
     [self makeScreenOverlay];
     NSNotificationCenter *n = NSNotificationCenter.defaultCenter;
@@ -303,7 +310,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 - (void)showDiagnostic {
     if (_running || _torch.connected) [self shutDown:@"Свет выключен · диагностика"];
     NSString *report = _torch.lastDiagnostic;
-    if (!report.length) report = @"Пока нет данных. Сначала попробуй Amber на 5%.";
+    if (!report.length) report = @"Пока нет данных. Включи фонарик.";
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Диагностика LED" message:report preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Скопировать" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         UIPasteboard.generalPasteboard.string = report;
@@ -372,7 +379,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 }
 - (void)render {
     BOOL screen = [self isScreen];
-    UIColor *c = screen ? ([self isWarm] ? Color(0xFFD7A2) : Color(0xE4EDFF)) : ModeColor((SSMode)_mode.selectedSegmentIndex);
+    UIColor *c = screen ? ([self isWarm] ? Color(0xFFD7A2) : Color(0xE4EDFF)) : ModeColor([self rearMode]);
     _star.starColor = screen && [self isRGB] ? [self screenColor] : c;
     _star.shining = _running;
     _star.intensity = SSNormalizeBrightness((int)lroundf(screen ? _screenBrightness.value : _brightness.value), 100);
@@ -412,10 +419,10 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
         _note.text = [NSString stringWithFormat:@"RGB · #%06X", (unsigned)_rgb];
     else if (screen)
         _note.text = @"True Tone здесь — программный тёплый оттенок экрана, а не системная функция дисплея.";
-    else if (_mode.selectedSegmentIndex == SSTrueTone)
-        _note.text = @"True Tone · штатный фонарик iOS без принудительного управления цветом.";
+    else if ([self rearMode] == SSTrueTone)
+        _note.text = @"Штатный фонарик. Если Amber активен, используется цвет из Пункта управления.";
     else
-        _note.text = @"Ручной LED · экспериментально. Первый тест на 5%. При сбое открой диагностику.";
+        _note.text = @"Нужен активный твик Amber. На время свечения меняется общий режим фонарика и камеры. При выключении вернём прежний режим.";
 }
 - (void)sourceChanged {
     // Switching sources never powers the new light on automatically.
@@ -427,19 +434,6 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     if (_running || _torch.connected) { [self shutDown:@"Свет выключен"]; return; }
     [self updateHeatWarning];
     if (SSRequiresShutdown(NSProcessInfo.processInfo.thermalState)) {
-        return;
-    }
-    if (![self isScreen] && _mode.selectedSegmentIndex != SSTrueTone &&
-        [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] == AVAuthorizationStatusNotDetermined) {
-        if (_askingCamera) return;
-        _askingCamera = YES;
-        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self->_askingCamera = NO;
-                if (!self->_running && ![self isScreen] && self->_mode.selectedSegmentIndex != SSTrueTone)
-                    self->_status.text = granted ? @"Доступ разрешён. Нажми «Включить вспышку»." : @"Доступ к камере не разрешён. Доступен True Tone.";
-            });
-        }];
         return;
     }
     if ([self isScreen]) {
@@ -455,8 +449,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     } else {
         NSString *message = nil;
         _lastPercent = (int)lroundf(_brightness.value);
-        _running = [_torch applyMode:(SSMode)_mode.selectedSegmentIndex percent:(int)lroundf(_brightness.value) error:&message];
-        _status.text = _running ? (_mode.selectedSegmentIndex == SSTrueTone ? @"Штатный фонарик включён" : @"Команда отправлена · проверь цвет") : (message ?: @"Не удалось активировать свет.");
+        _running = [_torch applyMode:[self rearMode] percent:(int)lroundf(_brightness.value) error:&message];
+        _status.text = _running ? ([self rearMode] == SSTrueTone ? @"Штатный фонарик включён" : @"Фонарик включён · проверь цвет") : (message ?: @"Не удалось активировать свет.");
     }
     if (_running) {
         _savedIdleDisabled = UIApplication.sharedApplication.idleTimerDisabled;
@@ -485,10 +479,10 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _lastPercent = (int)lroundf(_brightness.value);
     if (_running && !_screenSession) {
         NSString *message = nil;
-        if (![_torch applyMode:(SSMode)_mode.selectedSegmentIndex percent:(int)lroundf(_brightness.value) error:&message])
+        if (![_torch applyMode:[self rearMode] percent:(int)lroundf(_brightness.value) error:&message])
             [self shutDown:message ?: @"Не удалось изменить свет."];
         else
-            _status.text = _mode.selectedSegmentIndex == SSTrueTone ? @"Штатный фонарик включён" : @"Команда отправлена · проверь цвет";
+            _status.text = [self rearMode] == SSTrueTone ? @"Штатный фонарик включён" : @"Фонарик включён · проверь цвет";
     }
     [self render];
 }
