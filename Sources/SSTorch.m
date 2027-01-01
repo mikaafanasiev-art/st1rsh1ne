@@ -109,6 +109,8 @@ static void SSBefore(SEL selector) {
     int _client;
     BOOL _connected;
     BOOL _refViaVendor;
+    BOOL _failedOpen;
+    NSTimeInterval _stockStoppedAt;
     AVCaptureDevice *_stockDevice;
 }
 - (BOOL)connected { return _connected || _stockDevice != nil; }
@@ -235,6 +237,9 @@ static void SSBefore(SEL selector) {
         } else {
             return [self fail:@"Нет безопасно распознанного способа получения камеры/потока." into:error];
         }
+        SSRecord([NSString stringWithFormat:@"Device returned: %@, status %d (0x%08X)", _device ? @"yes" : @"no", status, (unsigned)status], NO);
+        if (!_device && (uint32_t)status == 0xe00002d5u)
+            return [self fail:@"Камера занята. Используй True Tone и сохрани диагностику LED." into:error];
         if (!_device) return [self fail:[NSString stringWithFormat:@"Камера не предоставлена (код %d).", status] into:error];
         status = 0;
         if (SSMatches(_vendor, objectStream, '@', "@iiibp")) {
@@ -313,7 +318,7 @@ static void SSBefore(SEL selector) {
     } @finally {
         [device unlockForConfiguration];
     }
-    if (ok) { _stockDevice = nil; return YES; }
+    if (ok) { _stockDevice = nil; _stockStoppedAt = NSProcessInfo.processInfo.systemUptime; return YES; }
     return [self fail:@"Не подтверждено отключение штатной вспышки. Проверь фонарик." into:message];
 }
 - (BOOL)applyMode:(SSMode)mode percent:(int)percent error:(NSString **)message {
@@ -329,8 +334,24 @@ static void SSBefore(SEL selector) {
     if (mode != SSAmber && mode != SSWhite && mode != SSMix)
         return [self fail:@"Неизвестный режим." into:message];
     if (_stockDevice && ![self stopSystemTorch:message]) return NO;
-    if (!_connected) SSRecord(@"0.4.1 · LED test", YES);
+    if (!_connected) {
+        if (_failedOpen)
+            return [self fail:@"Повторный запрос остановлен до перезапуска. Доступен True Tone." into:message];
+        if (_stockStoppedAt > 0 && NSProcessInfo.processInfo.systemUptime - _stockStoppedAt < 1.0)
+            return [self fail:@"Штатный фонарик выключен. Через секунду нажми «Включить вспышку»." into:message];
+        NSString *previous = self.lastDiagnostic;
+        if ([previous hasPrefix:@"0.4.2 · LED test"] &&
+            [[previous stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+                hasSuffix:@"→ copyDeviceForClient:informClientWhenDeviceAvailableAgain:error:"])
+            return [self fail:@"Запрос камеры прервался. Ручные LED приостановлены. Сохрани диагностику LED." into:message];
+        AVAuthorizationStatus auth = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
+        if (auth != AVAuthorizationStatusAuthorized)
+            return [self fail:@"Для ручного режима разреши доступ к камере в настройках iOS." into:message];
+        SSRecord(@"0.4.2 · LED test", YES);
+        SSRecord(@"Camera permission: authorized", NO);
+    }
     if (![self connect:message]) {
+        _failedOpen = YES;
         NSString *failure = message && *message ? *message : @"Ошибка доступа к камере.";
         SSRecord(failure, NO);
         if (![self releaseConnection]) {

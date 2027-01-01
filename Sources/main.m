@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <math.h>
 #import <QuartzCore/QuartzCore.h>
 #import "SSTorch.h"
@@ -177,7 +178,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     SSRGBPanel *_rgbPanel, *_overlayRGB;
     uint32_t _rgb;
     NSUInteger _rearGeneration;
-    BOOL _rearPending;
+    BOOL _rearPending, _askingCamera;
     int _lastPercent;
     UILabel *_heat, *_overlayHeat;
     UILabel *_percent, *_screenPercent, *_overlayPercent, *_status, *_note;
@@ -223,7 +224,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.1", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.2", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -261,7 +262,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [body addArrangedSubview:_screenTone];
 
     _brightness = [UISlider new];
-    _brightness.minimumValue = 5; _brightness.maximumValue = 100; _brightness.value = 20;
+    _brightness.minimumValue = 5; _brightness.maximumValue = 100; _brightness.value = 5;
     _brightness.continuous = YES;
     _brightness.accessibilityLabel = @"Яркость вспышки";
     [_brightness addTarget:self action:@selector(liveRearBrightness) forControlEvents:UIControlEventValueChanged];
@@ -426,6 +427,19 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     if (_running || _torch.connected) { [self shutDown:@"Свет выключен"]; return; }
     [self updateHeatWarning];
     if (SSRequiresShutdown(NSProcessInfo.processInfo.thermalState)) {
+        return;
+    }
+    if (![self isScreen] && _mode.selectedSegmentIndex != SSTrueTone &&
+        [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] == AVAuthorizationStatusNotDetermined) {
+        if (_askingCamera) return;
+        _askingCamera = YES;
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_askingCamera = NO;
+                if (!self->_running && ![self isScreen] && self->_mode.selectedSegmentIndex != SSTrueTone)
+                    self->_status.text = granted ? @"Доступ разрешён. Нажми «Включить вспышку»." : @"Доступ к камере не разрешён. Доступен True Tone.";
+            });
+        }];
         return;
     }
     if ([self isScreen]) {
