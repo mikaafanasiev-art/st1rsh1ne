@@ -167,7 +167,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.3", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.3.1", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -192,6 +192,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [body setCustomSpacing:7 afterView:_power];
 
     _mode = Segments(@[@"Amber", @"White", @"Mix", @"True Tone"], @"Режим задней вспышки");
+    _mode.selectedSegmentIndex = SSTrueTone;
     [_mode addTarget:self action:@selector(rearChanged) forControlEvents:UIControlEventValueChanged];
     [body addArrangedSubview:_mode];
 
@@ -222,6 +223,10 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _note = Label(@"", 12, UIFontWeightRegular, Color(0xA5A19B));
     _note.textAlignment = NSTextAlignmentCenter;
     [body addArrangedSubview:_note];
+    UIButton *diagnostic = ActionButton(@"Диагностика LED", Color(0x28272B), Color(0xDDD8D1));
+    [diagnostic addTarget:self action:@selector(showDiagnostic) forControlEvents:UIControlEventTouchUpInside];
+    [body addArrangedSubview:diagnostic];
+    if (_torch.lastDiagnostic.length) _status.text = @"Есть журнал последней проверки LED.";
 
     [self makeScreenOverlay];
     NSNotificationCenter *n = NSNotificationCenter.defaultCenter;
@@ -229,6 +234,17 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [n addObserver:self selector:@selector(resign:) name:UIApplicationWillTerminateNotification object:nil];
     [n addObserver:self selector:@selector(thermal:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     [self render];
+}
+- (void)showDiagnostic {
+    if (_running || _torch.connected) [self shutDown:@"Свет выключен · диагностика"];
+    NSString *report = _torch.lastDiagnostic;
+    if (!report.length) report = @"Пока нет данных. Сначала попробуй Amber на 5%.";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Диагностика LED" message:report preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Скопировать" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        UIPasteboard.generalPasteboard.string = report;
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Закрыть" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)makeScreenOverlay {
     _screenOverlay = [UIView new];
@@ -320,7 +336,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     else if (_mode.selectedSegmentIndex == SSTrueTone)
         _note.text = @"True Tone · штатный фонарик iOS без принудительного управления цветом.";
     else
-        _note.text = @"Ручной режим LED. Если цвет не меняется, проверь конфликт с твиком Amber.";
+        _note.text = @"Ручной LED · экспериментально. Первый тест на 5%. При сбое открой диагностику.";
 }
 - (void)sourceChanged {
     // Switching sources never powers the new light on automatically.
