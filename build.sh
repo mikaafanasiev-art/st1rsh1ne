@@ -5,11 +5,13 @@ if [[ "$(uname -s)" != Darwin ]]; then
   echo "Build requires macOS with Xcode (or use the included GitHub Actions workflow)." >&2; exit 1
 fi
 command -v xcrun >/dev/null || { echo "Xcode required" >&2; exit 1; }
-command -v ldid >/dev/null || { echo "Install ldid: brew install ldid" >&2; exit 1; }
-SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-CLANG="$(xcrun --sdk iphoneos --find clang)"
+MODE="${1:-all}"
+case "$MODE" in all|--compile-only|--package-only) ;; *) echo "Usage: $0 [--compile-only|--package-only]" >&2; exit 2 ;; esac
 BUILD="$PWD/build"
 APP="$BUILD/Payload/St1rsh1ne.app"
+if [[ "$MODE" != --package-only ]]; then
+SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+CLANG="$(xcrun --sdk iphoneos --find clang)"
 rm -rf "$BUILD"
 mkdir -p "$APP" "$BUILD/obj"
 COMMON=(-arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 -O2 -Wall -Wextra)
@@ -22,9 +24,26 @@ cp Resources/Info.plist "$APP/Info.plist"
 cp Resources/AppIcon60*.png "$APP/"
 cp THIRD_PARTY.txt "$APP/"
 plutil -lint "$APP/Info.plist" entitlements.plist
+xcrun lipo -verify_arch arm64 "$APP/St1rsh1ne"
+fi
+if [[ "$MODE" == --compile-only ]]; then
+  echo "Compiled arm64 app: $APP"
+  exit 0
+fi
+command -v ldid >/dev/null || { echo "Install ldid: brew install ldid" >&2; exit 1; }
+[[ -x "$APP/St1rsh1ne" ]] || { echo "Compile the app first." >&2; exit 1; }
 ldid -Sentitlements.plist "$APP/St1rsh1ne"
 ldid -e "$APP/St1rsh1ne" > "$BUILD/signed-entitlements.plist"
 plutil -lint "$BUILD/signed-entitlements.plist"
+python3 - <<'PY'
+import plistlib
+with open("entitlements.plist", "rb") as f:
+    expected = plistlib.load(f)
+with open("build/signed-entitlements.plist", "rb") as f:
+    actual = plistlib.load(f)
+assert all(actual.get(k) == v for k, v in expected.items()), "Missing or changed signing entitlements"
+print("Requested entitlements verified")
+PY
 xcrun lipo -verify_arch arm64 "$APP/St1rsh1ne"
 (cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.3.0.ipa Payload)
 unzip -tq "$BUILD/St1rsh1ne-0.3.0.ipa"
