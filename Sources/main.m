@@ -115,6 +115,53 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     return card;
 }
 
+@interface SSRGBPanel : UIStackView
+@property(nonatomic, strong) NSArray<UISlider *> *channels;
+@property(nonatomic, strong) NSArray<UILabel *> *values;
+- (void)displayRGB:(uint32_t)rgb;
+@end
+@implementation SSRGBPanel
+- (instancetype)init {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        self.axis = UILayoutConstraintAxisVertical;
+        self.spacing = 4;
+        NSArray *names = @[@"Красный", @"Зелёный", @"Синий"];
+        NSArray *colors = @[Color(0xFF6866), Color(0x56DB94), Color(0x699FFF)];
+        NSMutableArray *channels = [NSMutableArray array], *values = [NSMutableArray array];
+        for (NSInteger i = 0; i < 3; i++) {
+            UIStackView *line = [UIStackView new];
+            line.alignment = UIStackViewAlignmentCenter;
+            line.spacing = 10;
+            UILabel *letter = Label((@[@"R",@"G",@"B"])[i], 15, UIFontWeightBold, colors[i]);
+            [letter.widthAnchor constraintEqualToConstant:18].active = YES;
+            UISlider *slider = [UISlider new];
+            slider.minimumValue = 0; slider.maximumValue = 255; slider.continuous = YES;
+            slider.minimumTrackTintColor = colors[i];
+            slider.accessibilityLabel = names[i];
+            slider.tag = i;
+            UILabel *value = Label(@"", 15, UIFontWeightMedium, UIColor.whiteColor);
+            value.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+            value.textAlignment = NSTextAlignmentRight;
+            [value.widthAnchor constraintEqualToConstant:34].active = YES;
+            [line addArrangedSubview:letter]; [line addArrangedSubview:slider]; [line addArrangedSubview:value];
+            [self addArrangedSubview:line];
+            [channels addObject:slider]; [values addObject:value];
+        }
+        self.channels = channels; self.values = values;
+    }
+    return self;
+}
+- (void)displayRGB:(uint32_t)rgb {
+    for (NSInteger i = 0; i < 3; i++) {
+        int component = (rgb >> (16 - 8*i)) & 255;
+        UISlider *slider = self.channels[i];
+        if (!slider.tracking) slider.value = component;
+        self.values[i].text = [NSString stringWithFormat:@"%d",component];
+        slider.accessibilityValue = self.values[i].text;
+    }
+}
+@end
+
 @interface SSHome : UIViewController
 @end
 @implementation SSHome {
@@ -124,7 +171,13 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     UISegmentedControl *_source, *_mode, *_screenTone;
     UISlider *_brightness, *_screenBrightness, *_overlayBrightness;
     UIStackView *_rearCard, *_screenCard;
-    UIButton *_power, *_overlayTone;
+    UIButton *_power;
+    UISegmentedControl *_overlayTone;
+    SSRGBPanel *_rgbPanel, *_overlayRGB;
+    uint32_t _rgb;
+    NSUInteger _rearGeneration;
+    BOOL _rearPending;
+    int _lastPercent;
     UILabel *_percent, *_screenPercent, *_overlayPercent, *_status, *_note;
     UIView *_screenOverlay;
     CGFloat _savedBrightness;
@@ -132,7 +185,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 }
 - (BOOL)isScreen { return _source.selectedSegmentIndex == 1; }
 - (BOOL)isWarm { return _screenTone.selectedSegmentIndex == 1; }
-- (UIColor *)screenColor { return [self isWarm] ? Color(0xFFD7A2) : UIColor.whiteColor; }
+- (BOOL)isRGB { return _screenTone.selectedSegmentIndex == 2; }
+- (UIColor *)screenColor { if ([self isRGB]) return Color(_rgb); return [self isWarm] ? Color(0xFFD7A2) : UIColor.whiteColor; }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (BOOL)prefersStatusBarHidden { return _screenSession; }
 
@@ -167,7 +221,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.3.1", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.0", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -196,15 +250,16 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [_mode addTarget:self action:@selector(rearChanged) forControlEvents:UIControlEventValueChanged];
     [body addArrangedSubview:_mode];
 
-    _screenTone = Segments(@[@"Белый", @"True Tone"], @"Оттенок экранного фонарика");
+    _rgb = 0xFF8030;
+    _screenTone = Segments(@[@"Белый", @"True Tone", @"RGB"], @"Оттенок экранного фонарика");
     [_screenTone addTarget:self action:@selector(screenChanged) forControlEvents:UIControlEventValueChanged];
     [body addArrangedSubview:_screenTone];
 
     _brightness = [UISlider new];
     _brightness.minimumValue = 5; _brightness.maximumValue = 100; _brightness.value = 20;
-    _brightness.continuous = NO;
+    _brightness.continuous = YES;
     _brightness.accessibilityLabel = @"Яркость вспышки";
-    [_brightness addTarget:self action:@selector(rearChanged) forControlEvents:UIControlEventValueChanged];
+    [_brightness addTarget:self action:@selector(liveRearBrightness) forControlEvents:UIControlEventValueChanged];
     UILabel *rearValue = nil;
     _rearCard = BrightnessCard(@"Яркость вспышки", _brightness, &rearValue, @"Без таймера · при выходе свет гаснет.");
     _percent = rearValue;
@@ -219,6 +274,8 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _screenCard = BrightnessCard(@"Яркость экрана", _screenBrightness, &screenValue, @"Исходная яркость восстановится при выключении.");
     _screenPercent = screenValue;
     [body addArrangedSubview:_screenCard];
+    _rgbPanel = [SSRGBPanel new];
+    [_screenCard addArrangedSubview:_rgbPanel];
 
     _note = Label(@"", 12, UIFontWeightRegular, Color(0xA5A19B));
     _note.textAlignment = NSTextAlignmentCenter;
@@ -290,9 +347,15 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [row addArrangedSubview:_overlayPercent];
     [panel addArrangedSubview:row];
 
-    _overlayTone = ActionButton(@"True Tone: выкл.", Color(0x343238), UIColor.whiteColor);
-    [_overlayTone addTarget:self action:@selector(toggleScreenTone) forControlEvents:UIControlEventTouchUpInside];
+    _overlayBrightness.continuous = YES;
+    _overlayTone = Segments(@[@"Белый", @"True Tone", @"RGB"], @"Оттенок экрана");
+    [_overlayTone addTarget:self action:@selector(overlayToneChanged) forControlEvents:UIControlEventValueChanged];
     [panel addArrangedSubview:_overlayTone];
+    _overlayRGB = [SSRGBPanel new];
+    [panel addArrangedSubview:_overlayRGB];
+    for (SSRGBPanel *rgbPanel in @[_rgbPanel, _overlayRGB])
+        for (UISlider *channel in rgbPanel.channels)
+            [channel addTarget:self action:@selector(rgbChanged:) forControlEvents:UIControlEventValueChanged];
     UIButton *off = ActionButton(@"Выключить экранный свет", Color(0xEFE8DA), Color(0x151515));
     [off addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
     [panel addArrangedSubview:off];
@@ -300,7 +363,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
 - (void)render {
     BOOL screen = [self isScreen];
     UIColor *c = screen ? ([self isWarm] ? Color(0xFFD7A2) : Color(0xE4EDFF)) : ModeColor((SSMode)_mode.selectedSegmentIndex);
-    _star.starColor = c;
+    _star.starColor = screen && [self isRGB] ? [self screenColor] : c;
     _star.shining = _running;
     _star.intensity = SSNormalizeBrightness((int)lroundf(screen ? _screenBrightness.value : _brightness.value), 100);
     _source.selectedSegmentTintColor = c;
@@ -323,15 +386,21 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _screenPercent.text = [NSString stringWithFormat:@"%d%%", (int)lroundf(_screenBrightness.value)];
     _screenBrightness.minimumTrackTintColor = c;
     _screenBrightness.accessibilityValue = _screenPercent.text;
-    _overlayBrightness.value = _screenBrightness.value;
+    if (!_overlayBrightness.tracking) _overlayBrightness.value = _screenBrightness.value;
     _overlayBrightness.accessibilityValue = _screenPercent.text;
     _overlayPercent.text = _screenPercent.text;
-    _overlayTone.selected = [self isWarm];
-    [_overlayTone setTitle:[self isWarm] ? @"True Tone: вкл." : @"True Tone: выкл." forState:UIControlStateNormal];
-    _overlayTone.backgroundColor = [self isWarm] ? Color(0x614426) : Color(0x343238);
+    _overlayTone.selectedSegmentIndex = _screenTone.selectedSegmentIndex;
+    _rgbPanel.hidden = ![self isRGB];
+    _overlayRGB.hidden = ![self isRGB];
+    if ([self isRGB]) {
+        [_rgbPanel displayRGB:_rgb];
+        [_overlayRGB displayRGB:_rgb];
+    }
     _screenOverlay.backgroundColor = [self screenColor];
 
-    if (screen)
+    if (screen && [self isRGB])
+        _note.text = [NSString stringWithFormat:@"RGB · #%06X", (unsigned)_rgb];
+    else if (screen)
         _note.text = @"True Tone здесь — программный тёплый оттенок экрана, а не системная функция дисплея.";
     else if (_mode.selectedSegmentIndex == SSTrueTone)
         _note.text = @"True Tone · штатный фонарик iOS без принудительного управления цветом.";
@@ -361,6 +430,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
         UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _overlayTone);
     } else {
         NSString *message = nil;
+        _lastPercent = (int)lroundf(_brightness.value);
         _running = [_torch applyMode:(SSMode)_mode.selectedSegmentIndex percent:(int)lroundf(_brightness.value) error:&message];
         _status.text = _running ? (_mode.selectedSegmentIndex == SSTrueTone ? @"Штатный фонарик включён" : @"Команда отправлена · проверь цвет") : (message ?: @"Не удалось активировать свет.");
     }
@@ -372,7 +442,23 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     [self render];
 }
+- (void)liveRearBrightness {
+    [self render];
+    if (!_running || _screenSession || _rearPending) return;
+    _rearPending = YES;
+    NSUInteger generation = _rearGeneration;
+    // Coalesce drag events without waiting for finger-up. Read the newest value.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (generation != self->_rearGeneration) return;
+        self->_rearPending = NO;
+        if (self->_running && !self->_screenSession && ![self isScreen] &&
+            self->_lastPercent != (int)lroundf(self->_brightness.value)) [self rearChanged];
+    });
+}
 - (void)rearChanged {
+    ++_rearGeneration;
+    _rearPending = NO;
+    _lastPercent = (int)lroundf(_brightness.value);
     if (_running && !_screenSession) {
         NSString *message = nil;
         if (![_torch applyMode:(SSMode)_mode.selectedSegmentIndex percent:(int)lroundf(_brightness.value) error:&message])
@@ -397,11 +483,17 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     _screenBrightness.value = _overlayBrightness.value;
     [self screenChanged];
 }
-- (void)toggleScreenTone {
-    _screenTone.selectedSegmentIndex = [self isWarm] ? 0 : 1;
+- (void)rgbChanged:(UISlider *)slider {
+    int shift = 16 - 8 * (int)slider.tag;
+    _rgb = (_rgb & ~(255u << shift)) | ((uint32_t)lroundf(slider.value) << shift);
+    [self render];
+}
+- (void)overlayToneChanged {
+    _screenTone.selectedSegmentIndex = _overlayTone.selectedSegmentIndex;
     [self screenChanged];
 }
 - (void)shutDown:(NSString *)reason {
+    ++_rearGeneration; _rearPending = NO;
     BOOL wasRunning = _running;
     if (_screenSession) {
         UIScreen.mainScreen.brightness = _savedBrightness;

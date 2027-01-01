@@ -328,7 +328,7 @@ static void SSBefore(SEL selector) {
     if (mode != SSAmber && mode != SSWhite && mode != SSMix)
         return [self fail:@"Неизвестный режим." into:message];
     if (_stockDevice && ![self stopSystemTorch:message]) return NO;
-    if (!_connected) SSRecord(@"0.3.1 · LED test", YES);
+    if (!_connected) SSRecord(@"0.4.0 · LED test", YES);
     if (![self connect:message]) {
         NSString *failure = message && *message ? *message : @"Ошибка доступа к камере.";
         SSRecord(failure, NO);
