@@ -231,7 +231,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     ]];
     UILabel *name = Label(@"St1rsh1ne", 34, UIFontWeightHeavy, Color(0xF7F3EB));
     [body addArrangedSubview:name];
-    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.3", 13, UIFontWeightMedium, Color(0x9B9690));
+    UILabel *sub = Label(@"iPhone 7 Plus · alpha 0.4.4", 13, UIFontWeightMedium, Color(0x9B9690));
     [body addArrangedSubview:sub];
     [body setCustomSpacing:3 afterView:name];
 
@@ -420,7 +420,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
     else if (screen)
         _note.text = @"True Tone здесь — программный тёплый оттенок экрана, а не системная функция дисплея.";
     else if ([self rearMode] == SSTrueTone)
-        _note.text = @"Штатный фонарик. Если Amber активен, используется цвет из Пункта управления.";
+        _note.text = @"True Tone временно выбирает штатный режим. При выключении вернём прежнюю настройку Amber.";
     else
         _note.text = @"Нужен активный твик Amber. На время свечения меняется общий режим фонарика и камеры. При выключении вернём прежний режим.";
 }
@@ -450,7 +450,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
         NSString *message = nil;
         _lastPercent = (int)lroundf(_brightness.value);
         _running = [_torch applyMode:[self rearMode] percent:(int)lroundf(_brightness.value) error:&message];
-        _status.text = _running ? ([self rearMode] == SSTrueTone ? @"Штатный фонарик включён" : @"Фонарик включён · проверь цвет") : (message ?: @"Не удалось активировать свет.");
+        _status.text = _running ? (_torch.activeStatus) : (message ?: @"Не удалось активировать свет.");
     }
     if (_running) {
         _savedIdleDisabled = UIApplication.sharedApplication.idleTimerDisabled;
@@ -482,7 +482,7 @@ static UIStackView *BrightnessCard(NSString *heading, UISlider *slider, UILabel 
         if (![_torch applyMode:[self rearMode] percent:(int)lroundf(_brightness.value) error:&message])
             [self shutDown:message ?: @"Не удалось изменить свет."];
         else
-            _status.text = [self rearMode] == SSTrueTone ? @"Штатный фонарик включён" : @"Фонарик включён · проверь цвет";
+            _status.text = _torch.activeStatus;
     }
     [self render];
 }

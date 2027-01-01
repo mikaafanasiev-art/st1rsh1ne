@@ -1,4 +1,5 @@
 #import "SSTorch.h"
+#import "AmberMode.h"
 #import "SSThermal.h"
 #import <AVFoundation/AVFoundation.h>
 
@@ -18,6 +19,12 @@ static BOOL WriteMode(NSNumber *value) {
 @implementation SSTorch {
     AVCaptureDevice *_stockDevice;
     SSMode _mode;
+    BOOL _systemFallback;
+}
+- (NSString *)activeStatus {
+    if (_systemFallback) return @"Фонарик включён · цвет из Пункта управления";
+    if (_mode == SSTrueTone) return @"True Tone · штатный режим";
+    return _mode == SSAmber ? @"Amber · тёплый свет" : @"Mix · обе пары LED";
 }
 - (BOOL)connected { return _stockDevice != nil; }
 - (BOOL)fail:(NSString *)description into:(NSString **)error {
@@ -25,12 +32,12 @@ static BOOL WriteMode(NSNumber *value) {
     return NO;
 }
 - (NSString *)lastDiagnostic {
-    return [NSUserDefaults.standardUserDefaults stringForKey:@"report043"];
+    return [NSUserDefaults.standardUserDefaults stringForKey:@"report044"];
 }
 - (void)logStep:(NSString *)line {
     NSString *prior = self.lastDiagnostic ?: @"";
     if (prior.length > 1500) prior = @"";
-    [NSUserDefaults.standardUserDefaults setObject:[prior stringByAppendingFormat:@"%@\n",line] forKey:@"report043"];
+    [NSUserDefaults.standardUserDefaults setObject:[prior stringByAppendingFormat:@"%@\n",line] forKey:@"report044"];
 }
 - (BOOL)restoreMode {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -45,10 +52,15 @@ static BOOL WriteMode(NSNumber *value) {
     return YES;
 }
 - (BOOL)prepareMode:(SSMode)mode error:(NSString **)message {
-    if (mode == SSTrueTone) return YES;
+    _systemFallback = NO;
     NSNumber *original = ReadMode();
-    NSNumber *requested = mode == SSAmber ? @1 : @2;
+    NSNumber *requested = @(SSAmberPreference(mode));
     [self logStep:[NSString stringWithFormat:@"PSLEDMode: %@ → %@",original ?: @"недоступен",requested]];
+    if (!original && mode == SSTrueTone) {
+        _systemFallback = YES;
+        [self logStep:@"Настройка недоступна. Системный свет без смены цвета."];
+        return YES;
+    }
     if (!original) return [self fail:@"Настройка Amber недоступна. Выбери цвет в Пункте управления и включи True Tone." into:message];
     if ([original isEqual:requested]) return YES;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -114,12 +126,12 @@ static BOOL WriteMode(NSNumber *value) {
         if (![self stop:message]) return NO;
         return [self fail:@"Критический нагрев. Дай iPhone остыть." into:message];
     }
-    if (mode != SSTrueTone && mode != SSAmber && mode != SSMix)
+    if (SSAmberPreference(mode) < 0)
         return [self fail:@"Режим недоступен." into:message];
     if (_stockDevice && mode != _mode && ![self stop:message]) return NO;
     BOOL starting = !_stockDevice;
     if (starting) {
-        [NSUserDefaults.standardUserDefaults setObject:@"0.4.3 · AVFoundation\n" forKey:@"report043"];
+        [NSUserDefaults.standardUserDefaults setObject:@"0.4.4 · AVFoundation\n" forKey:@"report044"];
         if (![self restoreMode] && mode != SSTrueTone)
             return [self fail:@"Проверь режим Amber в Пункте управления." into:message];
         if (![self prepareMode:mode error:message]) return NO;
