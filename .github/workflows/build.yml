@@ -1,0 +1,26 @@
+name: Build St1rsh1ne IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test LED arithmetic
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror Sources/LEDLevels.c Tests/test_levels.c -o /tmp/st1rsh1ne-tests
+          /tmp/st1rsh1ne-tests
+      - name: Install package signing tool
+        run: brew install ldid
+      - name: Build IPA
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: St1rsh1ne-0.3.0
+          path: build/St1rsh1ne-0.3.0.ipa
+          if-no-files-found: error
