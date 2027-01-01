@@ -24,7 +24,7 @@ cp Resources/Info.plist "$APP/Info.plist"
 cp Resources/AppIcon60*.png "$APP/"
 cp THIRD_PARTY.txt "$APP/"
 plutil -lint "$APP/Info.plist" entitlements.plist
-xcrun lipo -verify_arch arm64 "$APP/St1rsh1ne"
+xcrun lipo "$APP/St1rsh1ne" -verify_arch arm64
 fi
 if [[ "$MODE" == --compile-only ]]; then
   echo "Compiled arm64 app: $APP"
@@ -44,7 +44,7 @@ with open("build/signed-entitlements.plist", "rb") as f:
 assert all(actual.get(k) == v for k, v in expected.items()), "Missing or changed signing entitlements"
 print("Requested entitlements verified")
 PY
-xcrun lipo -verify_arch arm64 "$APP/St1rsh1ne"
+xcrun lipo "$APP/St1rsh1ne" -verify_arch arm64
 (cd "$BUILD" && /usr/bin/zip -qr St1rsh1ne-0.3.0.ipa Payload)
 unzip -tq "$BUILD/St1rsh1ne-0.3.0.ipa"
 echo "IPA: $BUILD/St1rsh1ne-0.3.0.ipa"

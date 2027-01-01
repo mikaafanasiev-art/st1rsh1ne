@@ -30,7 +30,7 @@ jobs:
           test "$(wc -c < "$tool" | tr -d '[:space:]')" = 2824936
           chmod 755 "$tool"
           file "$tool"
-          xcrun lipo -verify_arch x86_64 "$tool"
+          xcrun lipo "$tool" -verify_arch x86_64
           echo "$RUNNER_TEMP/st1rsh1ne-tools" >> "$GITHUB_PATH"
       - name: Sign and package IPA
         run: bash build.sh --package-only
